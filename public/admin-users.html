@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>APEX STORE • Quản lý Admin</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>body{background:#050914;color:#e5e7eb;font-family:Inter,system-ui,sans-serif}.panel{background:#0d1728;border:1px solid #263449;border-radius:18px}.field{background:#071120;border:1px solid #334155;border-radius:10px;padding:11px;width:100%;outline:none}.field:focus{border-color:#38bdf8}button{transition:.15s}</style>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+  <main class="max-w-5xl mx-auto space-y-5">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div><p class="text-sky-300 text-xs font-bold tracking-widest">APEX STORE / SECURITY</p><h1 class="text-2xl md:text-3xl font-black">Quản lý tài khoản Admin</h1><p id="who" class="text-sm text-slate-400 mt-1">Đang kiểm tra phiên đăng nhập…</p></div>
+      <a href="/" class="rounded-xl bg-slate-800 border border-slate-700 px-4 py-2 text-sm">← Về cửa hàng</a>
+    </header>
+    <div id="alert" class="hidden rounded-xl p-3 text-sm"></div>
+    <section id="ownerArea" class="hidden grid md:grid-cols-5 gap-4">
+      <form id="createForm" class="panel p-5 md:col-span-2 space-y-3">
+        <h2 class="font-bold text-lg">Tạo tài khoản Admin</h2>
+        <label class="block text-xs text-slate-400">Tên đăng nhập<input class="field mt-1" name="username" minlength="3" maxlength="32" required placeholder="vd: admin_sale"></label>
+        <label class="block text-xs text-slate-400">Tên hiển thị<input class="field mt-1" name="name" minlength="2" maxlength="100" required placeholder="Nhân viên bán hàng"></label>
+        <label class="block text-xs text-slate-400">Mật khẩu (ít nhất 12 ký tự)<input class="field mt-1" name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></label>
+        <label class="block text-xs text-slate-400">Vai trò<select class="field mt-1" name="role"><option value="admin">Admin – quản lý sản phẩm/đơn</option><option value="manager">Manager – quản lý vận hành</option><option value="support">Support – hỗ trợ, chỉ xem</option></select></label>
+        <button class="w-full rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 p-3 font-bold" type="submit">Tạo tài khoản</button>
+        <p class="text-xs text-slate-500">Mật khẩu chỉ được lưu dạng hash trên PostgreSQL. Không gửi mật khẩu qua chat hoặc ghi vào mã nguồn.</p>
+      </form>
+      <section class="panel p-5 md:col-span-3 space-y-3">
+        <div class="flex justify-between items-center gap-3"><h2 class="font-bold text-lg">Danh sách quản trị viên</h2><button id="reload" class="rounded-lg bg-slate-800 px-3 py-2 text-xs">Làm mới</button></div>
+        <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="text-left text-slate-400 border-b border-slate-700"><tr><th class="py-3">Tài khoản</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead><tbody id="users"><tr><td colspan="4" class="py-4 text-slate-500">Đang tải…</td></tr></tbody></table></div>
+      </section>
+    </section>
+    <section id="denied" class="hidden panel p-6"><h2 class="font-bold text-xl">Không có quyền truy cập</h2><p class="text-slate-400 mt-2">Chỉ tài khoản Owner mới được tạo, khóa hoặc mở khóa Admin.</p><button id="loginAgain" class="mt-4 rounded-xl bg-sky-600 px-4 py-2 font-bold">Đăng nhập lại</button></section>
+    <section class="panel p-5"><h2 class="font-bold">Phân quyền</h2><div class="grid sm:grid-cols-3 gap-3 mt-3 text-sm"><div class="rounded-xl bg-slate-900 p-3"><b class="text-amber-300">Owner</b><p class="text-slate-400 mt-1">Toàn quyền, quản lý tài khoản Admin và phân quyền.</p></div><div class="rounded-xl bg-slate-900 p-3"><b class="text-sky-300">Admin / Manager</b><p class="text-slate-400 mt-1">Quản lý vận hành, sản phẩm và đơn hàng theo quyền API.</p></div><div class="rounded-xl bg-slate-900 p-3"><b class="text-emerald-300">Support</b><p class="text-slate-400 mt-1">Xem thông tin đơn và hỗ trợ khách hàng.</p></div></div></section>
+  </main>
+<script>
+const $=s=>document.querySelector(s);const alertBox=$('#alert');
+function alertMsg(msg,ok=false){alertBox.textContent=msg;alertBox.className='rounded-xl p-3 text-sm '+(ok?'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30':'bg-rose-500/10 text-rose-300 border border-rose-500/30');}
+async function api(url,opt={}){const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json',...(opt.headers||{})},...opt});const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Yêu cầu thất bại');return d;}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function loadUsers(){const d=await api('/api/admin/users');$('#users').innerHTML=d.users.map(u=>`<tr class="border-b border-slate-800"><td class="py-3"><b>${esc(u.username)}</b><div class="text-xs text-slate-500">${esc(u.name)}</div></td><td>${esc(u.role)}</td><td><span class="${u.isActive?'text-emerald-300':'text-rose-300'}">${u.isActive?'Đang hoạt động':'Đã khóa'}</span></td><td class="text-right">${u.role==='owner'?'':`<button data-id="${u.id}" data-active="${!u.isActive}" class="toggle rounded-lg px-3 py-1.5 text-xs ${u.isActive?'bg-rose-500/15 text-rose-300':'bg-emerald-500/15 text-emerald-300'}">${u.isActive?'Khóa':'Mở khóa'}</button>`}</td></tr>`).join('')||'<tr><td colspan="4" class="py-4 text-slate-500">Chưa có Admin phụ.</td></tr>';
+ document.querySelectorAll('.toggle').forEach(b=>b.onclick=async()=>{try{await api(`/api/admin/users/${b.dataset.id}/status`,{method:'PATCH',body:JSON.stringify({isActive:b.dataset.active==='true'})});alertMsg('Đã cập nhật trạng thái tài khoản.',true);await loadUsers();}catch(e){alertMsg(e.message);}});}
+(async()=>{try{const d=await api('/api/auth/me');$('#who').textContent=`Đăng nhập: ${d.user.name} • vai trò ${d.user.role}`;if(d.user.role!=='owner'){$('#denied').classList.remove('hidden');return;}$('#ownerArea').classList.remove('hidden');await loadUsers();if(window.io){const socket=io();socket.on('admin:notification',n=>alertMsg(`${n.title||'Thông báo'}: ${n.message||''}`,true));}}catch(e){$('#denied').classList.remove('hidden');$('#who').textContent='Chưa đăng nhập';alertMsg('Hãy đăng nhập Admin/Owner ở trang cửa hàng trước.');}})();
+$('#createForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const body=Object.fromEntries(f.entries());try{const d=await api('/api/admin/users',{method:'POST',body:JSON.stringify(body)});alertMsg(`Đã tạo ${d.user.username} với vai trò ${d.user.role}.`,true);e.currentTarget.reset();await loadUsers();}catch(err){alertMsg(err.message);}});
+$('#reload').onclick=()=>loadUsers().catch(e=>alertMsg(e.message));$('#loginAgain').onclick=()=>location.href='/';
+</script>
+</body></html>
